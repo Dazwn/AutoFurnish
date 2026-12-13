@@ -20,13 +20,26 @@ dotnet build AutoFurnish.slnx -c Release
 
 Output: `AutoFurnish/bin/Release/AutoFurnish.dll` (plus `AutoFurnish/bin/Release/AutoFurnish/latest.zip`).
 
-## Install for testing
+## Install (plugin installer)
+
+1. In game: `/xlsettings` → **Experimental** → **Custom Plugin Repositories**.
+2. Add `https://github.com/dazwn/autofurnish/releases/latest/download/repo.json`, tick **Enabled**, then **Save and Close**.
+3. `/xlplugins` → search **AutoFurnish** → **Install**. Updates arrive through the installer like any other plugin.
+
+This is a third-party repository, not the official Dalamud list.
+
+### Releasing (maintainers)
+
+Push a tag `vX.Y.Z`. GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds with that
+version and publishes a GitHub release with `latest.zip` and a matching `repo.json`.
+
+## Install from a local build (development)
 
 1. In game: `/xlsettings` → **Experimental** → **Dev Plugin Locations**.
 2. Add the full path to `AutoFurnish/bin/Release/AutoFurnish.dll`, save.
 3. `/xlplugins` → **Dev Tools** → **Installed Dev Plugins** → enable AutoFurnish.
 
-`repo.json` is a custom-repository manifest for later, once GitHub releases exist.
+`repo.json` is the template for the custom repository; the release workflow fills in the version.
 
 ## Usage
 
