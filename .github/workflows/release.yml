@@ -1,8 +1,10 @@
 name: Build & Release
 
+# Every push and PR builds and tests. A push to the default branch whose repo.json carries a
+# version that has no release yet creates tag v<version> and publishes the release.
 on:
   push:
-    tags: ['v*']
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -28,16 +30,18 @@ jobs:
 
       - name: Determine version
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            v="${GITHUB_REF#refs/tags/v}"
-          else
-            v="0.0.0"
-          fi
-          # Dalamud wants four parts: 0.1.0 -> 0.1.0.0
-          parts=$(echo "$v" | tr '.' '\n' | wc -l)
-          while [ "$parts" -lt 4 ]; do v="$v.0"; parts=$((parts+1)); done
+          v=$(jq -r '.[0].AssemblyVersion' repo.json)
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          release=false
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" = "${{ github.event.repository.default_branch }}" ]; then
+            if ! gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then release=true; fi
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "version $v, publish release: $release"
 
       - name: Test
         run: dotnet test AutoFurnish.Tests -c Release
@@ -45,13 +49,12 @@ jobs:
       - name: Build
         run: dotnet build AutoFurnish/AutoFurnish.csproj -c Release -p:Version=${{ steps.ver.outputs.version }}
 
-      - name: Make repo.json
+      - name: Collect release files
         run: |
-          jq --arg v "${{ steps.ver.outputs.version }}" '.[0].AssemblyVersion = $v' repo.json > release-repo.json
           mkdir -p out
           cp AutoFurnish/bin/Release/AutoFurnish/latest.zip out/latest.zip
-          cp release-repo.json out/repo.json
-          cat out/repo.json
+          cp repo.json out/repo.json
+          unzip -p out/latest.zip AutoFurnish.json
 
       - uses: actions/upload-artifact@v4
         with:
@@ -59,10 +62,11 @@ jobs:
           path: out/
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.ver.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/latest.zip out/repo.json \
-            --title "AutoFurnish $GITHUB_REF_NAME" \
+          gh release create "${{ steps.ver.outputs.tag }}" out/latest.zip out/repo.json \
+            --target "$GITHUB_SHA" \
+            --title "AutoFurnish ${{ steps.ver.outputs.tag }}" \
             --notes "Install: add https://github.com/${{ github.repository }}/releases/latest/download/repo.json under /xlsettings → Experimental → Custom Plugin Repositories, then install AutoFurnish from /xlplugins."

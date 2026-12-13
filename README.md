@@ -30,8 +30,10 @@ This is a third-party repository, not the official Dalamud list.
 
 ### Releasing (maintainers)
 
-Push a tag `vX.Y.Z`. GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds with that
-version and publishes a GitHub release with `latest.zip` and a matching `repo.json`.
+Bump `AssemblyVersion` in `repo.json` (four parts, e.g. `0.1.1.0`) and push to the default branch.
+GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds with that version and, if no
+release `v<version>` exists yet, creates the tag and publishes a release with `latest.zip` and `repo.json`.
+Every other push/PR only builds and tests.
 
 ## Install from a local build (development)
 
