@@ -289,9 +289,10 @@ public sealed class MainWindow : Window
             "Use it to record one manual pickup and one manual discard so they can be automated:");
         ImGui.TextWrapped("1. Stand in your house, open Housing → Indoor Furnishings.");
         ImGui.TextWrapped("2. Press Start recording.");
-        ImGui.TextWrapped("3. Put ONE placed item back into your inventory the normal way (Store mode), including any confirm dialog.");
-        ImGui.TextWrapped("4. Discard that item from your inventory the normal way (right-click → Discard → Yes).");
-        ImGui.TextWrapped("5. Optional: place one item from the storeroom and one from your bags.");
+        ImGui.TextWrapped("3. Do the action ONCE by hand, start to finish (e.g. place one item from your bags into the house, " +
+                          "including clicking to drop it and any confirm dialog).");
+        ImGui.TextWrapped("4. If asked, also do the other variant (e.g. place one item from the storeroom).");
+        ImGui.TextWrapped("5. Move the mouse as little as possible while the item follows the cursor (keeps the log short).");
         ImGui.TextWrapped("6. Press Stop, then Copy, and paste the text to the developer.");
         ImGui.Spacing();
 

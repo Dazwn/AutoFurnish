@@ -25,6 +25,13 @@ public sealed unsafe class RecorderService : IDisposable
     private readonly List<string> lines = new();
     private readonly object gate = new();
     private Hook<AtkUnitBase.Delegates.FireCallback>? fireCallbackHook;
+
+    // Housing functions used by MakePlace; hooked here only to see when the game itself calls them.
+    private const string SelectItemSig = "48 85 D2 0F 84 ?? ?? ?? ?? 53 41 56 48 83 EC ?? 48 89 6C 24";
+    private const string PlaceItemSig = "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 4C 8B 41 18 33 FF 0F B6 F2";
+    private delegate void HousingItemDelegate(nint housingStruct, nint arg);
+    private Hook<HousingItemDelegate>? selectItemHook;
+    private Hook<HousingItemDelegate>? placeItemHook;
     private string lastState = "";
     private DateTime startedAt;
 
@@ -55,6 +62,11 @@ public sealed unsafe class RecorderService : IDisposable
             Add($"!! could not hook FireCallback: {ex.Message}");
         }
 
+        selectItemHook ??= TryHook(SelectItemSig, SelectItemDetour, "SelectItem");
+        placeItemHook ??= TryHook(PlaceItemSig, PlaceItemDetour, "PlaceItem");
+        selectItemHook?.Enable();
+        placeItemHook?.Enable();
+
         Plugin.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, OnAddonSetup);
         Plugin.AddonLifecycle.RegisterListener(AddonEvent.PreFinalize, OnAddonFinalize);
         Plugin.GameInventory.InventoryChangedRaw += OnInventoryChanged;
@@ -70,6 +82,8 @@ public sealed unsafe class RecorderService : IDisposable
     {
         if (!Recording) return;
         fireCallbackHook?.Disable();
+        selectItemHook?.Disable();
+        placeItemHook?.Disable();
         Plugin.AddonLifecycle.UnregisterListener(AddonEvent.PostSetup, OnAddonSetup);
         Plugin.AddonLifecycle.UnregisterListener(AddonEvent.PreFinalize, OnAddonFinalize);
         Plugin.GameInventory.InventoryChangedRaw -= OnInventoryChanged;
@@ -82,6 +96,64 @@ public sealed unsafe class RecorderService : IDisposable
     {
         Stop();
         fireCallbackHook?.Dispose();
+        selectItemHook?.Dispose();
+        placeItemHook?.Dispose();
+    }
+
+    private Hook<HousingItemDelegate>? TryHook(string sig, HousingItemDelegate detour, string name)
+    {
+        try
+        {
+            return Plugin.GameInterop.HookFromAddress<HousingItemDelegate>(Plugin.SigScanner.ScanText(sig), detour);
+        }
+        catch (Exception ex)
+        {
+            Add($"!! could not hook {name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    private void SelectItemDetour(nint housingStruct, nint item)
+    {
+        Add($"CALL SelectItem item={(item != 0 ? "y" : "0")} {DescribeActive(item)}");
+        selectItemHook!.Original(housingStruct, item);
+    }
+
+    private void PlaceItemDetour(nint housingStruct, nint arg)
+    {
+        Add($"CALL PlaceItem arg={arg & 0xFF} {DescribeActive(0)}");
+        placeItemHook!.Original(housingStruct, arg);
+    }
+
+    /// <summary>Position/rotation of the given item, or of the furnishing-mode active item, and the placement fields.</summary>
+    private static string DescribeActive(nint item)
+    {
+        try
+        {
+            var hs = HousingState.Get();
+            var target = item != 0 ? item : hs != null ? hs->ActiveItem : 0;
+            var sb = new StringBuilder();
+            if (target != 0)
+            {
+                var pos = *(System.Numerics.Vector3*)(target + 0x50);
+                var rot = *(System.Numerics.Quaternion*)(target + 0x60);
+                sb.Append($"pos=({pos.X:0.###},{pos.Y:0.###},{pos.Z:0.###}) rot=({rot.X:0.###},{rot.Y:0.###},{rot.Z:0.###},{rot.W:0.###})");
+            }
+            var hm = HousingManager.Instance();
+            if (hm != null && hm->IndoorTerritory != null)
+            {
+                var it = hm->IndoorTerritory;
+                var p = it->StoreroomItemPlacePosition;
+                var t = it->TemporaryObject;
+                sb.Append($" placePos=({p.X:0.###},{p.Y:0.###},{p.Z:0.###}) placeRot={it->StoreroomItemPlaceRotation:0.###}");
+                sb.Append($" tempKind={t.Data.Kind} tempModel={t.Data.ModelKey} tempItem={(t.InventoryItem != null ? t.InventoryItem->ItemId.ToString() : "-")}");
+            }
+            return sb.ToString();
+        }
+        catch (Exception ex)
+        {
+            return $"(unreadable: {ex.Message})";
+        }
     }
 
     private void Add(string line)
