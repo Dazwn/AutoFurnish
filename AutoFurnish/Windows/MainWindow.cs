@@ -45,6 +45,8 @@ public sealed class MainWindow : Window
             {
                 using (var tab = ImRaii.TabItem("Layout"))
                     if (tab) DrawLayoutTab();
+                using (var tab = ImRaii.TabItem("Recorder"))
+                    if (tab) DrawRecorder();
                 using (var tab = ImRaii.TabItem("Settings"))
                     if (tab) DrawSettings();
             }
@@ -203,6 +205,44 @@ public sealed class MainWindow : Window
         plugin.Configuration.LastLayoutPath = path;
         plugin.Configuration.Save();
         plugin.Comparison.RequestRefresh();
+    }
+
+    private void DrawRecorder()
+    {
+        var rec = plugin.Recorder;
+        ImGui.TextWrapped(
+            "Read-only capture of what the game does while YOU do something by hand. It changes nothing. " +
+            "Use it to record one manual pickup and one manual discard so they can be automated:");
+        ImGui.TextWrapped("1. Stand in your house, open Housing → Indoor Furnishings.");
+        ImGui.TextWrapped("2. Press Start recording.");
+        ImGui.TextWrapped("3. Put ONE placed item back into your inventory the normal way (Store mode), including any confirm dialog.");
+        ImGui.TextWrapped("4. Discard that item from your inventory the normal way (right-click → Discard → Yes).");
+        ImGui.TextWrapped("5. Optional: place one item from the storeroom and one from your bags.");
+        ImGui.TextWrapped("6. Press Stop, then Copy, and paste the text to the developer.");
+        ImGui.Spacing();
+
+        if (!rec.Recording)
+        {
+            if (ImGui.Button("Start recording")) rec.Start();
+        }
+        else
+        {
+            ImGui.TextColored(Red, "● Recording");
+            ImGui.SameLine();
+            if (ImGui.Button("Stop")) rec.Stop();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Copy")) ImGui.SetClipboardText(string.Join("\n", rec.Snapshot()));
+        ImGui.SameLine();
+        if (ImGui.Button("Clear")) rec.Clear();
+        ImGui.SameLine();
+        ImGui.TextDisabled($"{rec.LineCount} lines");
+
+        using var child = ImRaii.Child("##rec", new Vector2(-1, -1), true, ImGuiWindowFlags.HorizontalScrollbar);
+        foreach (var line in rec.Snapshot())
+            ImGui.TextUnformatted(line);
+        if (rec.Recording && ImGui.GetScrollY() >= ImGui.GetScrollMaxY())
+            ImGui.SetScrollHereY(1f);
     }
 
     private void DrawSettings()

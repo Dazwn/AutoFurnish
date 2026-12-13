@@ -222,11 +222,28 @@ Conversion used by MakePlace:
 - No background or unattended runs: queue only runs while the window is open and the user pressed Start.
 - "Place anywhere" byte patch: off by default, opt-in, always restored.
 
-## 7. Plan
+## 7. Clearing the house (added 2026-12-13)
+
+Requested: pick up all placed items and discard them.
+
+- **Pickup**: furnishing menu has a Store mode (`HousingLayoutMode.Store = 3`). Selecting an
+  item there is expected to prompt where it goes (storeroom / inventory). Automate via
+  `SelectItem` (same hook MakePlace uses) + answering the prompt with an addon callback.
+  Prompt addon name and callback values: **unknown until a Recorder capture**.
+- **Discard**: ClientStructs has `AgentInventoryContext.DiscardItem(item, container, slot, addonId)`,
+  which opens the normal "Discard?" `SelectYesno` dialog (then confirm with a callback, after checking
+  the dialog text names the right item). There's also `InventoryManager.DiscardItem(container, slot)`,
+  which skips the dialog; not used, so the game's own confirmation stays in the loop.
+- Bags hold 140 items; a house more. Work in batches: pick up until bags are full, discard that
+  batch, repeat. Only slots the plugin itself filled during this run are ever discarded
+  (tracked through `IGameInventory.InventoryChangedRaw`).
+
+## 8. Plan
 
 1. Scaffold (template, command, window, config, log window). *Can build now.*
 2. Layout loader (MakePlace JSON) + inventory/storeroom/placed scan + have/missing/placed table. *Read-only, safe.*
 3. Position/rotation of already placed items (MakePlace approach), with queue/pause/stop/dry-run. **Needs in-game test.**
-4. Recorder tab, then you capture one manual placement. **Needs you in-game.**
-5. Placement from storage (approach A+B, else D).
-6. Later: dyes, outdoor, floors, save current house as layout.
+4. Recorder tab (done in 0.2.0), then you capture a manual pickup, discard and placement. **Needs you in-game.**
+5. Clear house: pickup + optional discard (§7).
+6. Placement from storage (approach A+B, else D).
+7. Later: dyes, outdoor, floors, save current house as layout.

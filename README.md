@@ -61,9 +61,23 @@ Every other push/PR only builds and tests.
 
 Colours: green = placed, blue = can be placed from storage, yellow = partly owned, red = not owned.
 
+### Recorder tab (read-only)
+
+Captures what the game does while you perform a housing action by hand: UI callbacks, dialogs
+opening/closing with their text, inventory moves and furnishing-mode state. It changes nothing.
+Start it, do one action by hand (e.g. put a placed item back into your inventory, discard it),
+stop, press **Copy** and share the text. This is how new automations are worked out.
+
+## Planned: clear house
+
+Pick up every placed item one at a time and, optionally, discard the picked-up items.
+Discard only ever touches items the plugin itself just took out of the house, works in batches
+when your bags are full, starts in dry run, and needs a typed confirmation for a real run.
+Waiting on a Recorder capture of a manual pickup + discard.
+
 ## Known limitations
 
 - Counting is per item, not per dye/material: a red chair counts as the layout's blue chair.
 - The comparison counts the whole house, not per floor.
 - Retainers, armoury chest and saddlebags are not counted.
-- Placing and positioning are not implemented yet (see docs/research.md).
+- Placing, positioning and clearing are not implemented yet (see docs/research.md).
