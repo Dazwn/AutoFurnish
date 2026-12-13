@@ -68,6 +68,18 @@ opening/closing with their text, inventory moves and furnishing-mode state. It c
 Start it, do one action by hand (e.g. put a placed item back into your inventory, discard it),
 stop, press **Copy** and share the text. This is how new automations are worked out.
 
+### Place from bags tab (indoors)
+
+Places every indoor furnishing in your bags at a random spot within a radius around you
+(right-click → Place → Yes → drop, done for you). Wall-mounted items stay in your bags.
+
+1. In your house: open *Housing → Indoor Furnishings* and your inventory window.
+2. `/autofurnish` → **Place from bags**. Dry run first: it lists what would be placed.
+3. Pick a scatter radius, turn dry run off, **Start**. Move to another room and run again to spread items out.
+
+Notes: placing makes tradeable items untradeable (the game asks, the plugin answers Yes). If the game rejects
+5 random spots for an item, the run stops; the item may still be on your cursor (Esc / right-click cancels it).
+
 ### Clear house tab (indoors)
 
 Picks up every placed indoor item, one at a time, exactly like clicking it in Store mode, and can
@@ -91,6 +103,6 @@ Safeguards:
 - Counting is per item, not per dye/material: a red chair counts as the layout's blue chair.
 - The comparison counts the whole house, not per floor.
 - Retainers, armoury chest and saddlebags are not counted.
-- Placing and positioning are not implemented yet (see docs/research.md).
+- Placing to exact layout positions is not implemented yet (see docs/research.md).
 - Clear house is indoor only. Discard confirmation compares the dialog text with the item name, which
   may not match in every client language; if it doesn't, the plugin answers No and stops (nothing lost).

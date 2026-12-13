@@ -22,6 +22,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
     [PluginService] internal static IGameInventory GameInventory { get; private set; } = null!;
     [PluginService] internal static ISigScanner SigScanner { get; private set; } = null!;
+    [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
 
     private const string CommandName = "/autofurnish";
 
@@ -33,6 +34,7 @@ public sealed class Plugin : IDalamudPlugin
     internal ComparisonService Comparison { get; }
     internal RecorderService Recorder { get; } = new();
     internal ClearHouseService ClearHouse { get; }
+    internal PlaceFromBagsService PlaceFromBags { get; }
 
     public readonly WindowSystem WindowSystem = new("AutoFurnish");
     internal MainWindow MainWindow { get; }
@@ -48,6 +50,7 @@ public sealed class Plugin : IDalamudPlugin
         Layouts = new LayoutService(Catalog, ActionLog);
         Comparison = new ComparisonService(Layouts, Inventory);
         ClearHouse = new ClearHouseService(Configuration, ActionLog, Catalog);
+        PlaceFromBags = new PlaceFromBagsService(Configuration, ActionLog, Catalog);
 
         MainWindow = new MainWindow(this);
         LogWindow = new LogWindow(ActionLog);
@@ -76,6 +79,7 @@ public sealed class Plugin : IDalamudPlugin
         Comparison.Dispose();
         Recorder.Dispose();
         ClearHouse.Dispose();
+        PlaceFromBags.Dispose();
         ECommonsMain.Dispose();
     }
 

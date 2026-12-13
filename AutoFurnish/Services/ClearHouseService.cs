@@ -22,10 +22,6 @@ public enum ClearPhase { Idle, PickingUp, Discarding, Paused }
 /// </summary>
 public sealed unsafe class ClearHouseService : IDisposable
 {
-    // Same function MakePlace/ReMakePlace call to select a housing item (what a mouse click does).
-    private const string SelectItemSig = "48 85 D2 0F 84 ?? ?? ?? ?? 53 41 56 48 83 EC ?? 48 89 6C 24";
-    private delegate void SelectItemDelegate(nint housingStruct, nint item);
-
     private static readonly TimeSpan PickupTimeout = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DialogTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan DiscardTimeout = TimeSpan.FromSeconds(4);
@@ -34,8 +30,6 @@ public sealed unsafe class ClearHouseService : IDisposable
     private readonly Configuration config;
     private readonly ActionLog log;
     private readonly FurnitureCatalog catalog;
-    private SelectItemDelegate? selectItem;
-    private bool sigResolved;
 
     // Run state.
     private ClearPhase phaseBeforePause;
@@ -127,7 +121,7 @@ public sealed unsafe class ClearHouseService : IDisposable
         var problem = CheckPreconditions();
         if (problem != null) { log.Warning($"Clear house: {problem}"); Status = problem; return; }
 
-        if (!ResolveSelectItem()) return;
+        if (!HousingFunctions.Resolve(log)) return;
 
         var objects = PlacedObjects();
         if (config.DryRun)
@@ -272,7 +266,7 @@ public sealed unsafe class ClearHouseService : IDisposable
         pending = Pending.Pickup;
         pendingSince = DateTime.UtcNow;
         pendingObject = target.Object;
-        selectItem!((nint)hs, target.Item);
+        HousingFunctions.SelectItem((nint)hs, target.Item);
     }
 
     private void DoDiscard()
@@ -386,27 +380,10 @@ public sealed unsafe class ClearHouseService : IDisposable
 
     // ---------------- helpers ----------------
 
-    private bool ResolveSelectItem()
-    {
-        if (sigResolved) return selectItem != null;
-        sigResolved = true;
-        try
-        {
-            var addr = Plugin.SigScanner.ScanText(SelectItemSig);
-            selectItem = Marshal.GetDelegateForFunctionPointer<SelectItemDelegate>(addr);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            log.Error("Could not find the game's select-item function (probably changed by a game patch); clearing is disabled", ex);
-            return false;
-        }
-    }
-
-    private static bool IsBag(GameInventoryType t) =>
+    internal static bool IsBag(GameInventoryType t) =>
         t is GameInventoryType.Inventory1 or GameInventoryType.Inventory2 or GameInventoryType.Inventory3 or GameInventoryType.Inventory4;
 
-    private static bool IsPlacedContainer(GameInventoryType t) =>
+    internal static bool IsPlacedContainer(GameInventoryType t) =>
         (int)t is >= (int)InventoryType.HousingInteriorPlacedItems1 and <= (int)InventoryType.HousingInteriorPlacedItems12;
 
     private static InventoryItem* GetSlot(PickedItem item)
@@ -419,7 +396,7 @@ public sealed unsafe class ClearHouseService : IDisposable
     }
 
     /// <summary>Id of an open inventory window, as the game passes it when discarding from the context menu.</summary>
-    private static uint InventoryAddonId()
+    internal static uint InventoryAddonId()
     {
         foreach (var name in new[] { "Inventory", "InventoryLarge", "InventoryExpansion" })
         {

@@ -27,8 +27,8 @@ public sealed unsafe class RecorderService : IDisposable
     private Hook<AtkUnitBase.Delegates.FireCallback>? fireCallbackHook;
 
     // Housing functions used by MakePlace; hooked here only to see when the game itself calls them.
-    private const string SelectItemSig = "48 85 D2 0F 84 ?? ?? ?? ?? 53 41 56 48 83 EC ?? 48 89 6C 24";
-    private const string PlaceItemSig = "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 4C 8B 41 18 33 FF 0F B6 F2";
+    private const string SelectItemSig = HousingFunctions.SelectItemSig;
+    private const string PlaceItemSig = HousingFunctions.PlaceItemSig;
     private delegate void HousingItemDelegate(nint housingStruct, nint arg);
     private Hook<HousingItemDelegate>? selectItemHook;
     private Hook<HousingItemDelegate>? placeItemHook;

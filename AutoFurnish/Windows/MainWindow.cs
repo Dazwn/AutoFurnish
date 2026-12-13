@@ -38,12 +38,14 @@ public sealed class MainWindow : Window
     {
         plugin.Comparison.WindowOpen = true;
         plugin.ClearHouse.WindowOpen = true;
+        plugin.PlaceFromBags.WindowOpen = true;
     }
 
     public override void OnClose()
     {
         plugin.Comparison.WindowOpen = false;
         plugin.ClearHouse.WindowOpen = false;
+        plugin.PlaceFromBags.WindowOpen = false;
     }
 
     public override void Draw()
@@ -56,6 +58,8 @@ public sealed class MainWindow : Window
             {
                 using (var tab = ImRaii.TabItem("Layout"))
                     if (tab) DrawLayoutTab();
+                using (var tab = ImRaii.TabItem("Place from bags"))
+                    if (tab) DrawPlaceFromBags();
                 using (var tab = ImRaii.TabItem("Clear house"))
                     if (tab) DrawClearHouse();
                 using (var tab = ImRaii.TabItem("Recorder"))
@@ -220,6 +224,62 @@ public sealed class MainWindow : Window
         plugin.Comparison.RequestRefresh();
     }
 
+    private void DrawPlaceFromBags()
+    {
+        var pb = plugin.PlaceFromBags;
+        var cfg = plugin.Configuration;
+
+        ImGui.TextWrapped("Places every indoor furnishing in your bags at a random spot around where you stand, one at a time, " +
+                          "the same way right-click → Place → click does. Wall-mounted items stay in your bags. " +
+                          "Move to another room and run it again to spread things out.");
+        ImGui.TextWrapped("Before starting: stand in your house, open Housing → Indoor Furnishings, and open your inventory. " +
+                          "Keep this window open: closing it pauses the run.");
+        ImGui.TextColored(Yellow, "Placing makes tradeable items untradeable (the game asks; the plugin answers Yes).");
+        ImGui.Spacing();
+
+        var problem = pb.CheckPreconditions();
+        if (problem != null) ImGui.TextColored(Yellow, problem);
+        else ImGui.TextColored(Green, "Ready.");
+
+        var items = pb.EligibleItems();
+        var wall = pb.WallMountedInBags();
+        ImGui.TextUnformatted($"Furniture in bags: {items.Count}" + (wall > 0 ? $"  (+{wall} wall-mounted, skipped)" : ""));
+
+        using (ImRaii.Disabled(pb.Running))
+        {
+            var dry = cfg.DryRun;
+            if (ImGui.Checkbox("Dry run (only list what would happen)", ref dry)) { cfg.DryRun = dry; cfg.Save(); }
+            var radius = pb.Radius;
+            ImGui.SetNextItemWidth(200);
+            if (ImGui.SliderFloat("Scatter radius (yalms)", ref radius, 1f, 10f, "%.1f")) pb.Radius = radius;
+            var delay = cfg.ActionDelayMs;
+            ImGui.SetNextItemWidth(200);
+            if (ImGui.SliderInt("Delay between actions (ms)", ref delay, 250, 5000)) { cfg.ActionDelayMs = delay; cfg.Save(); }
+
+            if (plugin.ClearHouse.Running) ImGui.TextColored(Yellow, "Clear house is running.");
+            using (ImRaii.Disabled(problem != null || items.Count == 0 || plugin.ClearHouse.Running))
+            {
+                if (ImGui.Button(cfg.DryRun ? "Start (dry run)" : $"Start: place {items.Count} item(s)"))
+                {
+                    plugin.LogWindow.IsOpen = true;
+                    pb.Start();
+                }
+            }
+        }
+
+        if (pb.Running)
+        {
+            ImGui.SameLine();
+            if (pb.Phase == PlacePhase.Paused) { if (ImGui.Button("Resume")) pb.Resume(); }
+            else if (ImGui.Button("Pause")) pb.Pause();
+            ImGui.SameLine();
+            if (ImGui.Button("Stop")) pb.Stop("stopped by you.");
+            ImGui.TextColored(Blue, $"{pb.Phase}: placed {pb.Placed}");
+        }
+
+        if (pb.Status.Length > 0) ImGui.TextWrapped(pb.Status);
+    }
+
     private void DrawClearHouse()
     {
         var ch = plugin.ClearHouse;
@@ -255,7 +315,8 @@ public sealed class MainWindow : Window
                 ImGui.InputText("##confirm", ref discardConfirm, 16);
             }
 
-            var canStart = problem == null && (!needsConfirm || discardConfirm == "DISCARD");
+            if (plugin.PlaceFromBags.Running) ImGui.TextColored(Yellow, "Place from bags is running.");
+            var canStart = problem == null && !plugin.PlaceFromBags.Running && (!needsConfirm || discardConfirm == "DISCARD");
             using (ImRaii.Disabled(!canStart))
             {
                 if (ImGui.Button(cfg.DryRun ? "Start (dry run)" : clearDiscard ? "Start: pick up AND discard" : "Start: pick up"))

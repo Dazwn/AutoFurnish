@@ -18,6 +18,9 @@ public sealed class FurnitureCatalog
     private readonly Dictionary<string, uint> exteriorByClientName = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(uint Rgb, uint StainId)> housingStains = new();
 
+    /// <summary>Client-language texts of the inventory context-menu entry "Place".</summary>
+    public HashSet<string> PlaceMenuLabels { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public FurnitureCatalog()
     {
         var english = Plugin.DataManager.GetExcelSheet<Item>(ClientLanguage.English);
@@ -31,6 +34,15 @@ public sealed class FurnitureCatalog
         foreach (var stain in Plugin.DataManager.GetExcelSheet<Stain>())
             if (stain.IsHousingApplicable)
                 housingStains.Add((stain.Color & 0xFFFFFF, stain.RowId));
+
+        // The "Place" context-menu label comes from the Addon sheet; find it by its English text so
+        // the same rows give the label in the client's language.
+        var addonEn = Plugin.DataManager.GetExcelSheet<Addon>(ClientLanguage.English);
+        var addonLocal = Plugin.DataManager.GetExcelSheet<Addon>();
+        foreach (var row in addonEn)
+            if (row.Text.ExtractText() == "Place" && addonLocal.TryGetRow(row.RowId, out var local))
+                PlaceMenuLabels.Add(local.Text.ExtractText());
+        if (PlaceMenuLabels.Count == 0) PlaceMenuLabels.Add("Place");
 
         void Register(uint itemId, HashSet<uint> ids, Dictionary<string, uint> en, Dictionary<string, uint> local)
         {
@@ -60,6 +72,9 @@ public sealed class FurnitureCatalog
 
     public string GetName(uint itemId)
         => Plugin.DataManager.GetExcelSheet<Item>().TryGetRow(itemId, out var row) ? row.Name.ExtractText() : $"#{itemId}";
+
+    public uint ItemUICategory(uint itemId)
+        => Plugin.DataManager.GetExcelSheet<Item>().TryGetRow(itemId, out var row) ? row.ItemUICategory.RowId : 0;
 
     /// <summary>Tabletop (ItemUICategory 78) and wall-mounted (79) items are placed after the rest.</summary>
     public bool IsTabletopOrWallMounted(uint itemId)

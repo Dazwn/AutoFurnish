@@ -260,3 +260,19 @@ Requested: pick up all placed items and discard them.
 5. Clear house: pickup + optional discard (§7). Implemented in 0.3.0, **awaiting in-game test**.
 6. Placement from storage (approach A+B, else D).
 7. Later: dyes, outdoor, floors, save current house as layout.
+
+## 9. Placement from bags: Recorder capture (2026-12-13, plugin 0.3.1)
+
+1. Inventory right-click → `ContextMenu` callback `[0, 0, 0]` (entry 0 = "Place" for that item).
+2. `SelectYesno`: "Once placed, the item can no longer be put up for sale…" → `[0]` (Yes). Item moves to `BlockedItems[0]`.
+3. The **game itself calls `SelectItem(housing, tempObject)`**: mode becomes `Place`, active item = the ghost
+   (`TemporaryObject` kind 76, holds the inventory item).
+4. The player's click calls **`PlaceItem(housing, 0)`**; the item is dropped at the active item's current
+   position (`+0x50`), then `Added HousingInteriorPlacedItems1[10]`, `Removed Inventory1[11]`; mode returns to Store.
+   `StoreroomItemPlacePosition` stayed (0,0,0): not used for this path.
+
+So approach A+B from §4 is confirmed for bags: start with the context-menu "Place" entry (found by its Addon-sheet
+label, so it works in every client language), confirm the dialog, write position/rotation to the active item and
+call `PlaceItem` like MakePlace does. Implemented in 0.4.0 as "Place from bags" (random spot near the player),
+**awaiting in-game test**. Open question: whether `PlaceItem` accepts a position the cursor's collision check
+never validated; if not, the run tries 5 spots per item and stops.
