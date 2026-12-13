@@ -11,6 +11,7 @@ namespace AutoFurnish.Services;
 public sealed class FurnitureCatalog
 {
     private readonly HashSet<uint> interiorItems = new();
+    private readonly Dictionary<uint, uint> itemByFurnitureRow = new();
     private readonly HashSet<uint> exteriorItems = new();
     private readonly Dictionary<string, uint> interiorByEnglishName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, uint> exteriorByEnglishName = new(StringComparer.OrdinalIgnoreCase);
@@ -27,7 +28,10 @@ public sealed class FurnitureCatalog
         var client = Plugin.DataManager.GetExcelSheet<Item>();
 
         foreach (var row in Plugin.DataManager.GetExcelSheet<HousingFurniture>())
+        {
+            if (row.Item.RowId != 0) itemByFurnitureRow[row.RowId] = row.Item.RowId;
             Register(row.Item.RowId, interiorItems, interiorByEnglishName, interiorByClientName);
+        }
         foreach (var row in Plugin.DataManager.GetExcelSheet<HousingYardObject>())
             Register(row.Item.RowId, exteriorItems, exteriorByEnglishName, exteriorByClientName);
 
@@ -51,6 +55,9 @@ public sealed class FurnitureCatalog
             if (client.TryGetRow(itemId, out var c)) local.TryAdd(c.Name.ExtractText(), itemId);
         }
     }
+
+    /// <summary>Item id for a placed indoor object's HousingFurniture row (GameObject.BaseId), 0 if unknown.</summary>
+    public uint ItemForFurnitureRow(uint row) => itemByFurnitureRow.GetValueOrDefault(row);
 
     public bool IsFurniture(uint itemId, LayoutScope scope)
         => (scope == LayoutScope.Interior ? interiorItems : exteriorItems).Contains(itemId);

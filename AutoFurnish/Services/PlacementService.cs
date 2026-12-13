@@ -15,13 +15,16 @@ namespace AutoFurnish.Services;
 
 public enum PlacePhase { Idle, Running, Paused }
 
+/// <summary>One item to place. Position null = random spot around the player (retried on rejection).</summary>
+public sealed record PlaceRequest(uint ItemId, string Name, Vector3? Position, float? Yaw);
+
 /// <summary>
-/// Places every indoor furnishing from your bags at a random spot around you, using the same steps the
-/// Recorder captured for a manual placement:
+/// Places items from your bags, one at a time, using the same steps the Recorder captured for a manual placement:
 /// inventory context menu "Place" → optional "can no longer be sold" Yes/No → game enters Place mode with the
-/// item on the cursor → we set a random position/rotation on it and call the game's PlaceItem (= your click).
+/// item on the cursor → we set position/rotation on it and call the game's PlaceItem (= your click).
+/// Used both for "random spots around you" and for "exact positions from a layout".
 /// </summary>
-public sealed unsafe class PlaceFromBagsService : IDisposable
+public sealed unsafe class PlacementService : IDisposable
 {
     private static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PlaceTimeout = TimeSpan.FromSeconds(4);
@@ -40,12 +43,15 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
     private uint territory;
     private DateTime nextActionAt;
     private int consecutiveFailures;
-    private readonly HashSet<(InventoryType, int)> skippedSlots = new();
+    private readonly Queue<PlaceRequest> queue = new();
+    private int skipped;
+    private string label = "";
     private readonly List<(GameInventoryType Container, uint Slot, uint ItemId, GameInventoryEvent Type)> events = new();
 
     private Step step = Step.None;
     private DateTime stepSince;
-    private BagItem? current;
+    private PlaceRequest? current;
+    private (InventoryType Container, int Slot) source;
     private int positionAttempt;
     private bool confirmedSale;
 
@@ -53,7 +59,7 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
 
     public sealed record BagItem(InventoryType Container, int Slot, uint ItemId, string Name);
 
-    public PlaceFromBagsService(Configuration config, ActionLog log, FurnitureCatalog catalog)
+    public PlacementService(Configuration config, ActionLog log, FurnitureCatalog catalog)
     {
         this.config = config;
         this.log = log;
@@ -63,6 +69,8 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
     public PlacePhase Phase { get; private set; } = PlacePhase.Idle;
     public bool Running => Phase != PlacePhase.Idle;
     public int Placed { get; private set; }
+    public int Remaining => queue.Count + (current != null && step != Step.None ? 1 : 0);
+    public string Label => label;
     public string Status { get; private set; } = "";
     public bool WindowOpen { get; set; }
 
@@ -125,31 +133,38 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
 
     // ---------------- control ----------------
 
-    public void Start()
+    /// <summary>Random spots around the player for every eligible bag item.</summary>
+    public List<PlaceRequest> RandomRequests()
+        => EligibleItems().Select(i => new PlaceRequest(i.ItemId, i.Name, null, null)).ToList();
+
+    public void Start(IReadOnlyList<PlaceRequest> requests, string what)
     {
         if (Running) return;
         var problem = CheckPreconditions();
-        if (problem != null) { Status = problem; log.Warning($"Place from bags: {problem}"); return; }
+        if (problem != null) { Status = problem; log.Warning($"{what}: {problem}"); return; }
 
-        var items = EligibleItems();
         if (config.DryRun)
         {
-            log.Info($"[dry run] Would place {items.Count} item(s) within {Radius:0.#} yalms of you:");
-            foreach (var g in items.GroupBy(i => i.Name).OrderBy(g => g.Key))
-                log.Info($"[dry run]   {g.Count()}x {g.Key}");
-            var wall = WallMountedInBags();
-            if (wall > 0) log.Info($"[dry run] {wall} wall-mounted item(s) would be left in your bags.");
-            Status = $"Dry run: {items.Count} item(s) listed in the log.";
+            log.Info($"[dry run] {what}: would place {requests.Count} item(s):");
+            foreach (var r in requests)
+                log.Info(r.Position is { } p
+                    ? $"[dry run]   {r.Name} at ({p.X:0.##}, {p.Y:0.##}, {p.Z:0.##}), rotation {(r.Yaw ?? 0) * 180 / MathF.PI:0}°"
+                    : $"[dry run]   {r.Name} at a random spot within {Radius:0.#} yalms");
+            Status = $"Dry run: {requests.Count} item(s) listed in the log.";
             return;
         }
 
         if (!HousingFunctions.Resolve(log)) return;
-        if (items.Count == 0) { Status = "No placeable furniture in your bags."; return; }
+        if (requests.Count == 0) { Status = "Nothing to place."; return; }
 
         territory = Plugin.ClientState.TerritoryType;
+        label = what;
         Placed = 0;
+        skipped = 0;
         consecutiveFailures = 0;
-        skippedSlots.Clear();
+        queue.Clear();
+        foreach (var r in requests) queue.Enqueue(r);
+        current = null;
         step = Step.None;
         nextActionAt = DateTime.UtcNow;
 
@@ -157,14 +172,14 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
         Plugin.ClientState.TerritoryChanged += OnTerritoryChanged;
         Plugin.Framework.Update += OnUpdate;
         Phase = PlacePhase.Running;
-        log.Action($"Place from bags started: {items.Count} item(s), radius {Radius:0.#}, delay {config.ActionDelayMs} ms.");
+        log.Action($"{what} started: {requests.Count} item(s), delay {config.ActionDelayMs} ms.");
     }
 
     public void Pause()
     {
         if (Phase != PlacePhase.Running) return;
         Phase = PlacePhase.Paused;
-        log.Info("Place from bags paused.");
+        log.Info($"{label} paused.");
     }
 
     public void Resume()
@@ -172,7 +187,7 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
         if (Phase != PlacePhase.Paused) return;
         Phase = PlacePhase.Running;
         nextActionAt = DateTime.UtcNow.AddMilliseconds(config.ActionDelayMs);
-        log.Info("Place from bags resumed.");
+        log.Info($"{label} resumed.");
     }
 
     public void Stop(string reason, bool error = false)
@@ -182,11 +197,11 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
         Plugin.ClientState.TerritoryChanged -= OnTerritoryChanged;
         Plugin.Framework.Update -= OnUpdate;
         Phase = PlacePhase.Idle;
-        var stuck = step is Step.WaitPlaceMode or Step.WaitPlaced && HousingState.Mode == HousingLayoutMode.Place;
+        var stuck = (step is Step.WaitPlaceMode or Step.WaitPlaced) && HousingState.Mode == HousingLayoutMode.Place;
         step = Step.None;
         Status = $"Stopped: {reason} Placed {Placed}." + (stuck ? " An item may still be on your cursor: press Esc / right-click to cancel it." : "");
-        if (error) log.Error($"Place from bags stopped: {reason}");
-        else log.Action($"Place from bags stopped: {reason}");
+        if (error) log.Error($"{label} stopped: {reason}");
+        else log.Action($"{label} stopped: {reason}");
         if (stuck) log.Warning("An item may still be on your cursor: press Esc or right-click to cancel the placement.");
     }
 
@@ -205,7 +220,7 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
         try { Tick(); }
         catch (Exception ex)
         {
-            log.Error("Place from bags crashed", ex);
+            log.Error($"{label} crashed", ex);
             Stop("internal error, see log.", true);
         }
     }
@@ -235,10 +250,19 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
         if (DateTime.UtcNow < nextActionAt) return;
         if (CheckPreconditions() is { } problem) { Stop(problem, true); return; }
 
-        var next = EligibleItems().FirstOrDefault(i => !skippedSlots.Contains((i.Container, i.Slot)));
-        if (next == null)
+        if (queue.Count == 0)
         {
-            Stop(skippedSlots.Count > 0 ? $"done, {skippedSlots.Count} item(s) could not be placed." : "done, all furniture placed.");
+            current = null;
+            Stop(skipped > 0 ? $"done, {skipped} item(s) could not be placed." : "done, everything placed.");
+            return;
+        }
+
+        var next = queue.Dequeue();
+        var slot = FindInBags(next.ItemId);
+        if (slot == null)
+        {
+            log.Warning($"  {next.Name} is no longer in your bags, skipped.");
+            skipped++;
             return;
         }
 
@@ -246,11 +270,12 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
         if (agent == null) { Stop("inventory context agent not available.", true); return; }
 
         current = next;
+        source = slot.Value;
         positionAttempt = 0;
         confirmedSale = false;
-        log.Action($"Placing {next.Name} from {next.Container}[{next.Slot}].");
+        log.Action($"Placing {next.Name} from {source.Container}[{source.Slot}] ({queue.Count} left after this).");
         events.Clear();
-        agent->OpenForItemSlot(next.Container, next.Slot, 0, ClearHouseService.InventoryAddonId());
+        agent->OpenForItemSlot(source.Container, source.Slot, 0, ClearHouseService.InventoryAddonId());
         Enter(Step.WaitMenu);
     }
 
@@ -292,22 +317,32 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
         var hs = HousingState.Get();
         if (hs != null && hs->Mode == HousingLayoutMode.Place && hs->ActiveItem != 0 && TemporaryItemId() == current!.ItemId)
         {
-            DropAtRandomSpot();
+            Drop();
             return;
         }
         if (Waited > StepTimeout) Fail("the game did not start placing the item");
     }
 
-    private void DropAtRandomSpot()
+    private void Drop()
     {
         var hs = HousingState.Get();
         var player = Plugin.ObjectTable.LocalPlayer;
         if (hs == null || hs->ActiveItem == 0 || player == null) { Stop("placement state lost.", true); return; }
 
-        var angle = rng.NextSingle() * MathF.Tau;
-        var dist = MathF.Sqrt(rng.NextSingle()) * Radius; // uniform over the disk
-        var pos = player.Position + new Vector3(MathF.Cos(angle) * dist, 0, MathF.Sin(angle) * dist);
-        var yaw = rng.NextSingle() * MathF.Tau;
+        Vector3 pos;
+        float yaw;
+        if (current!.Position is { } fixedPos)
+        {
+            pos = fixedPos;
+            yaw = current.Yaw ?? 0;
+        }
+        else
+        {
+            var angle = rng.NextSingle() * MathF.Tau;
+            var dist = MathF.Sqrt(rng.NextSingle()) * Radius; // uniform over the disk
+            pos = player.Position + new Vector3(MathF.Cos(angle) * dist, 0, MathF.Sin(angle) * dist);
+            yaw = current.Yaw ?? rng.NextSingle() * MathF.Tau;
+        }
 
         // Same as MakePlace: write the active item's transform, then commit like a click does.
         *(Vector3*)(hs->ActiveItem + 0x50) = pos;
@@ -315,7 +350,7 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
         positionAttempt++;
         events.Clear();
         HousingFunctions.PlaceItem((nint)hs);
-        log.Info($"  dropping at ({pos.X:0.##}, {pos.Y:0.##}, {pos.Z:0.##}), attempt {positionAttempt}.");
+        log.Info($"  dropping at ({pos.X:0.##}, {pos.Y:0.##}, {pos.Z:0.##}), rotation {yaw * 180 / MathF.PI:0}°, attempt {positionAttempt}.");
         Enter(Step.WaitPlaced);
     }
 
@@ -335,16 +370,19 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
 
         if (Waited < PlaceTimeout) return;
 
-        // Not accepted. If the item is still on the cursor, try another spot.
+        // Not accepted. Random spots: try another one while the item is still on the cursor.
         var hs = HousingState.Get();
-        if (hs != null && hs->Mode == HousingLayoutMode.Place && TemporaryItemId() == item.ItemId && positionAttempt < PositionAttempts)
+        var onCursor = hs != null && hs->Mode == HousingLayoutMode.Place && TemporaryItemId() == item.ItemId;
+        if (onCursor && item.Position == null && positionAttempt < PositionAttempts)
         {
-            DropAtRandomSpot();
+            Drop();
             return;
         }
-        if (hs != null && hs->Mode == HousingLayoutMode.Place)
+        if (onCursor)
         {
-            Stop($"the game didn't accept {item.Name} at {PositionAttempts} random spots (house full, or too cramped here?).", true);
+            Stop(item.Position == null
+                ? $"the game didn't accept {item.Name} at {PositionAttempts} random spots (house full, or too cramped here?)."
+                : $"the game didn't accept {item.Name} at its layout position (blocked, or outside the allowed area?).", true);
             return;
         }
         Fail("no confirmation that the item was placed");
@@ -363,11 +401,25 @@ public sealed unsafe class PlaceFromBagsService : IDisposable
     private void Fail(string why)
     {
         log.Warning($"  → skipped {current?.Name}: {why}.");
-        if (current != null) skippedSlots.Add((current.Container, current.Slot));
+        skipped++;
         step = Step.None;
         nextActionAt = DateTime.UtcNow.AddMilliseconds(config.ActionDelayMs);
         if (++consecutiveFailures >= MaxConsecutiveFailures)
             Stop($"{MaxConsecutiveFailures} items in a row failed.", true);
+    }
+
+    private static (InventoryType Container, int Slot)? FindInBags(uint itemId)
+    {
+        var im = InventoryManager.Instance();
+        if (im == null) return null;
+        foreach (var t in Bags)
+        {
+            var c = im->GetInventoryContainer(t);
+            if (c == null || !c->IsLoaded) continue;
+            for (var i = 0; i < c->Size; i++)
+                if (c->GetInventorySlot(i)->ItemId == itemId) return (t, i);
+        }
+        return null;
     }
 
     private static uint TemporaryItemId()

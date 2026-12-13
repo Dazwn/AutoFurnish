@@ -61,6 +61,12 @@ Every other push/PR only builds and tests.
 
 Colours: green = placed, blue = can be placed from storage, yellow = partly owned, red = not owned.
 
+**Place missing items from bags** (Layout tab, indoors): for the floor you're standing on, places every layout
+item that isn't in the house yet and is in your bags, at its exact layout position and rotation, wall-mounted
+and tabletop items included (those go last, so their table/wall support exists first). Already-placed copies are
+matched to the nearest layout entry and left alone. Needs the furnishing menu and your inventory open. Take items
+out of the storeroom first; run it once per floor.
+
 ### Recorder tab (read-only)
 
 Captures what the game does while you perform a housing action by hand: UI callbacks, dialogs
@@ -103,6 +109,8 @@ Safeguards:
 - Counting is per item, not per dye/material: a red chair counts as the layout's blue chair.
 - The comparison counts the whole house, not per floor.
 - Retainers, armoury chest and saddlebags are not counted.
-- Placing to exact layout positions is not implemented yet (see docs/research.md).
+- Items already in the house are not moved to their layout positions yet (planned next).
+- Layout placement uses your bags only; storeroom items must be taken out first.
+- Positions from a layout designed in MakePlace may be refused by the game (MakePlace can ignore collision rules); such items stop the run.
 - Clear house is indoor only. Discard confirmation compares the dialog text with the item name, which
   may not match in every client language; if it doesn't, the plugin answers No and stops (nothing lost).

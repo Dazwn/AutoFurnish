@@ -276,3 +276,12 @@ label, so it works in every client language), confirm the dialog, write position
 call `PlaceItem` like MakePlace does. Implemented in 0.4.0 as "Place from bags" (random spot near the player),
 **awaiting in-game test**. Open question: whether `PlaceItem` accepts a position the cursor's collision check
 never validated; if not, the run tries 5 spots per item and stops.
+
+## 10. Layout placement (0.5.0)
+
+- Placed objects → item: `GameObject.BaseId` (0x84) is the `HousingFurniture` row (ReMakePlace reads the same
+  offset); position `GameObject.Position` (0xB0).
+- Layout entries are matched to placed objects of the same item, closest pairs first (`LayoutMatcher`, unit-tested);
+  unmatched entries on the current floor (`IndoorTerritory.CurrentFloor`: 0 ground, 1 upstairs, 10 basement;
+  height thresholds from MakePlace) whose item is in the bags become placement requests, floor items first.
+- Each request goes through the same flow as §9 with the layout's exact position/yaw, one attempt.

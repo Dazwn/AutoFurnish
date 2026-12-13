@@ -34,7 +34,8 @@ public sealed class Plugin : IDalamudPlugin
     internal ComparisonService Comparison { get; }
     internal RecorderService Recorder { get; } = new();
     internal ClearHouseService ClearHouse { get; }
-    internal PlaceFromBagsService PlaceFromBags { get; }
+    internal PlacementService Placement { get; }
+    internal LayoutPlanner Planner { get; }
 
     public readonly WindowSystem WindowSystem = new("AutoFurnish");
     internal MainWindow MainWindow { get; }
@@ -50,7 +51,8 @@ public sealed class Plugin : IDalamudPlugin
         Layouts = new LayoutService(Catalog, ActionLog);
         Comparison = new ComparisonService(Layouts, Inventory);
         ClearHouse = new ClearHouseService(Configuration, ActionLog, Catalog);
-        PlaceFromBags = new PlaceFromBagsService(Configuration, ActionLog, Catalog);
+        Placement = new PlacementService(Configuration, ActionLog, Catalog);
+        Planner = new LayoutPlanner(Catalog, Layouts);
 
         MainWindow = new MainWindow(this);
         LogWindow = new LogWindow(ActionLog);
@@ -79,7 +81,7 @@ public sealed class Plugin : IDalamudPlugin
         Comparison.Dispose();
         Recorder.Dispose();
         ClearHouse.Dispose();
-        PlaceFromBags.Dispose();
+        Placement.Dispose();
         ECommonsMain.Dispose();
     }
 

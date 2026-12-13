@@ -38,14 +38,14 @@ public sealed class MainWindow : Window
     {
         plugin.Comparison.WindowOpen = true;
         plugin.ClearHouse.WindowOpen = true;
-        plugin.PlaceFromBags.WindowOpen = true;
+        plugin.Placement.WindowOpen = true;
     }
 
     public override void OnClose()
     {
         plugin.Comparison.WindowOpen = false;
         plugin.ClearHouse.WindowOpen = false;
-        plugin.PlaceFromBags.WindowOpen = false;
+        plugin.Placement.WindowOpen = false;
     }
 
     public override void Draw()
@@ -129,6 +129,7 @@ public sealed class MainWindow : Window
 
         DrawStatus(snap);
         DrawSummary(cmp);
+        DrawApplyLayout();
         DrawTable(cmp);
     }
 
@@ -148,6 +149,57 @@ public sealed class MainWindow : Window
             ImGui.TextColored(Yellow, $"Showing {snap.Scope.ToString().ToLowerInvariant()} items but you are {snap.Location.ToString().ToLowerInvariant()}: placed/storeroom counts are not available.");
         else if (snap.Location != HouseLocation.NotInHousing && !snap.StoreroomLoaded)
             ImGui.TextColored(Yellow, "Storeroom not loaded yet: open Housing → Furnishings → Storeroom tab once, counts update automatically.");
+    }
+
+    private void DrawApplyLayout()
+    {
+        var pl = plugin.Placement;
+        var cfg = plugin.Configuration;
+        var plan = plugin.Planner.Plan();
+        if (plan == null) return;
+
+        ImGui.Separator();
+        var floorName = plan.IsApartment ? "apartment" : plan.Floor.ToString().ToLowerInvariant() + " floor";
+        ImGui.TextUnformatted($"On this {floorName}: {plan.MissingOnFloor} layout item(s) not placed yet, " +
+                              $"{plan.Requests.Count} of them in your bags.");
+        if (plan.NotInBags > 0)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(Yellow, $"{plan.NotInBags} not in bags");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Take them out of the storeroom (or buy them) to include them.");
+        }
+        if (plan.OnOtherFloors > 0)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled($"(+{plan.OnOtherFloors} on other floors)");
+        }
+
+        var problem = pl.CheckPreconditions();
+        if (!pl.Running && problem != null) ImGui.TextColored(Yellow, problem);
+
+        using (ImRaii.Disabled(pl.Running || plugin.ClearHouse.Running || problem != null || plan.Requests.Count == 0))
+        {
+            if (ImGui.Button(cfg.DryRun ? "Place missing items from bags (dry run)" : $"Place {plan.Requests.Count} missing item(s) from bags"))
+            {
+                plugin.LogWindow.IsOpen = true;
+                pl.Start(plan.Requests, "Apply layout");
+            }
+        }
+        ImGui.SameLine();
+        var dry = cfg.DryRun;
+        if (ImGui.Checkbox("Dry run##layout", ref dry)) { cfg.DryRun = dry; cfg.Save(); }
+
+        if (pl.Running)
+        {
+            if (pl.Phase == PlacePhase.Paused) { if (ImGui.Button("Resume##layout")) pl.Resume(); }
+            else if (ImGui.Button("Pause##layout")) pl.Pause();
+            ImGui.SameLine();
+            if (ImGui.Button("Stop##layout")) pl.Stop("stopped by you.");
+            ImGui.SameLine();
+            ImGui.TextColored(Blue, $"{pl.Label} {pl.Phase}: placed {pl.Placed}, {pl.Remaining} to go");
+        }
+        if (pl.Status.Length > 0) ImGui.TextWrapped(pl.Status);
+        ImGui.Separator();
     }
 
     private static void DrawSummary(ComparisonService cmp)
@@ -226,7 +278,7 @@ public sealed class MainWindow : Window
 
     private void DrawPlaceFromBags()
     {
-        var pb = plugin.PlaceFromBags;
+        var pb = plugin.Placement;
         var cfg = plugin.Configuration;
 
         ImGui.TextWrapped("Places every indoor furnishing in your bags at a random spot around where you stand, one at a time, " +
@@ -262,7 +314,7 @@ public sealed class MainWindow : Window
                 if (ImGui.Button(cfg.DryRun ? "Start (dry run)" : $"Start: place {items.Count} item(s)"))
                 {
                     plugin.LogWindow.IsOpen = true;
-                    pb.Start();
+                    pb.Start(pb.RandomRequests(), "Place from bags");
                 }
             }
         }
@@ -274,7 +326,7 @@ public sealed class MainWindow : Window
             else if (ImGui.Button("Pause")) pb.Pause();
             ImGui.SameLine();
             if (ImGui.Button("Stop")) pb.Stop("stopped by you.");
-            ImGui.TextColored(Blue, $"{pb.Phase}: placed {pb.Placed}");
+            ImGui.TextColored(Blue, $"{pb.Label} {pb.Phase}: placed {pb.Placed}, {pb.Remaining} to go");
         }
 
         if (pb.Status.Length > 0) ImGui.TextWrapped(pb.Status);
@@ -315,8 +367,8 @@ public sealed class MainWindow : Window
                 ImGui.InputText("##confirm", ref discardConfirm, 16);
             }
 
-            if (plugin.PlaceFromBags.Running) ImGui.TextColored(Yellow, "Place from bags is running.");
-            var canStart = problem == null && !plugin.PlaceFromBags.Running && (!needsConfirm || discardConfirm == "DISCARD");
+            if (plugin.Placement.Running) ImGui.TextColored(Yellow, "Place from bags is running.");
+            var canStart = problem == null && !plugin.Placement.Running && (!needsConfirm || discardConfirm == "DISCARD");
             using (ImRaii.Disabled(!canStart))
             {
                 if (ImGui.Button(cfg.DryRun ? "Start (dry run)" : clearDiscard ? "Start: pick up AND discard" : "Start: pick up"))
