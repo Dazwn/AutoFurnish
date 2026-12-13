@@ -32,3 +32,23 @@ Output: `AutoFurnish/bin/Release/AutoFurnish.dll` (plus `AutoFurnish/bin/Release
 
 - `/autofurnish` opens the main window, `/autofurnish log` opens the log.
 - Dry run is **on** by default: nothing in the game is changed until you turn it off.
+
+### Layout tab (read-only)
+
+1. **Browse** or paste the path to a MakePlace / Re:MakePlace `.json` and press **Load**.
+   Items are matched by item id first, then by English name, then by client-language name.
+   Unknown items are listed as warnings (hover the warning count, or see the log).
+2. Go into your house. Scope **Auto** picks interior when you're inside, exterior in the yard.
+3. Open *Housing → Indoor/Outdoor Furnishings → Storeroom* once so the game loads the storeroom;
+   the table refreshes every 2 s while the window is open.
+4. The table shows per item: needed, placed, in storeroom, in bags, how many would come from
+   the storeroom / bags, and how many are missing. **Copy missing list** puts a shopping list on the clipboard.
+
+Colours: green = placed, blue = can be placed from storage, yellow = partly owned, red = not owned.
+
+## Known limitations
+
+- Counting is per item, not per dye/material: a red chair counts as the layout's blue chair.
+- The comparison counts the whole house, not per floor.
+- Retainers, armoury chest and saddlebags are not counted.
+- Placing and positioning are not implemented yet (see docs/research.md).

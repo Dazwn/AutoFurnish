@@ -1,5 +1,11 @@
+using System;
+using System.IO;
+using System.Linq;
 using System.Numerics;
+using AutoFurnish.Layout;
+using AutoFurnish.Services;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.ImGuiFileDialog;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 
@@ -7,30 +13,196 @@ namespace AutoFurnish.Windows;
 
 public sealed class MainWindow : Window
 {
+    private static readonly Vector4 Green = new(0.4f, 0.9f, 0.4f, 1f);
+    private static readonly Vector4 Blue = new(0.5f, 0.85f, 1f, 1f);
+    private static readonly Vector4 Yellow = new(1f, 0.8f, 0.3f, 1f);
+    private static readonly Vector4 Red = new(1f, 0.4f, 0.4f, 1f);
+
+    private enum RowFilter { All, NeedsAction, NotOwned }
+
     private readonly Plugin plugin;
+    private readonly FileDialogManager fileDialog = new();
+    private string pathInput;
+    private RowFilter filter = RowFilter.All;
 
     public MainWindow(Plugin plugin) : base("AutoFurnish###AutoFurnishMain")
     {
         this.plugin = plugin;
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(520, 360), MaximumSize = new Vector2(float.MaxValue, float.MaxValue) };
+        pathInput = plugin.Configuration.LastLayoutPath;
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(640, 420), MaximumSize = new Vector2(float.MaxValue, float.MaxValue) };
     }
+
+    public override void OnOpen() => plugin.Comparison.WindowOpen = true;
+    public override void OnClose() => plugin.Comparison.WindowOpen = false;
 
     public override void Draw()
     {
-        using var tabs = ImRaii.TabBar("##tabs");
-        if (!tabs) return;
+        fileDialog.Draw();
 
-        using (var tab = ImRaii.TabItem("Layout"))
+        using (var tabs = ImRaii.TabBar("##tabs"))
         {
-            if (tab) ImGui.TextUnformatted("Layout loading and comparison: coming in the next step.");
+            if (tabs)
+            {
+                using (var tab = ImRaii.TabItem("Layout"))
+                    if (tab) DrawLayoutTab();
+                using (var tab = ImRaii.TabItem("Settings"))
+                    if (tab) DrawSettings();
+            }
+        }
+    }
+
+    private void DrawLayoutTab()
+    {
+        // --- file selection ---
+        ImGui.SetNextItemWidth(-180);
+        ImGui.InputTextWithHint("##path", "Path to MakePlace / Re:MakePlace .json", ref pathInput, 1024);
+        ImGui.SameLine();
+        if (ImGui.Button("Browse"))
+        {
+            var start = File.Exists(pathInput) ? Path.GetDirectoryName(pathInput) : null;
+            fileDialog.OpenFileDialog("Open layout", "Layout{.json}", (ok, paths) =>
+            {
+                if (!ok || paths.Count == 0) return;
+                pathInput = paths[0];
+                LoadLayout();
+            }, 1, start);
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Load")) LoadLayout();
+
+        var layouts = plugin.Layouts;
+        if (!layouts.HasLayout)
+        {
+            ImGui.TextUnformatted("No layout loaded.");
+            return;
         }
 
-        using (var tab = ImRaii.TabItem("Settings"))
+        ImGui.TextUnformatted($"{Path.GetFileName(layouts.LoadedPath)}  ·  house size: {(layouts.HouseSize.Length > 0 ? layouts.HouseSize : "?")}");
+        if (layouts.Warnings.Count > 0)
         {
-            if (tab) DrawSettings();
+            ImGui.SameLine();
+            ImGui.TextColored(Yellow, $"{layouts.Warnings.Count} warning(s)");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(string.Join("\n", layouts.Warnings.Take(30)) + (layouts.Warnings.Count > 30 ? "\n…see log" : ""));
         }
 
-        if (ImGui.Button("Open log")) plugin.LogWindow.IsOpen = true;
+        // --- scope / refresh ---
+        var cmp = plugin.Comparison;
+        var mode = (int)cmp.ScopeMode;
+        ImGui.SetNextItemWidth(140);
+        if (ImGui.Combo("Scope", ref mode, "Auto\0Interior\0Exterior\0"))
+        {
+            cmp.ScopeMode = (ScopeMode)mode;
+            cmp.RequestRefresh();
+        }
+        ImGui.SameLine();
+        var auto = cmp.AutoRefresh;
+        if (ImGui.Checkbox("Auto-refresh", ref auto)) { cmp.AutoRefresh = auto; cmp.RequestRefresh(); }
+        ImGui.SameLine();
+        if (ImGui.Button("Rescan")) cmp.RequestRefresh();
+
+        var snap = cmp.Snapshot;
+        if (snap == null)
+        {
+            ImGui.TextUnformatted("Scanning…");
+            return;
+        }
+
+        DrawStatus(snap);
+        DrawSummary(cmp);
+        DrawTable(cmp);
+    }
+
+    private static void DrawStatus(InventorySnapshot snap)
+    {
+        switch (snap.Location)
+        {
+            case HouseLocation.NotInHousing:
+                ImGui.TextColored(Yellow, "You are not in a house: placed/storeroom counts are unavailable, only your bags are counted.");
+                break;
+            case HouseLocation.Indoors or HouseLocation.Outdoors when !snap.HasPermissions:
+                ImGui.TextColored(Yellow, "You don't have furnishing permissions here.");
+                break;
+        }
+
+        if ((snap.Location == HouseLocation.Outdoors) != (snap.Scope == LayoutScope.Exterior) && snap.Location != HouseLocation.NotInHousing)
+            ImGui.TextColored(Yellow, $"Showing {snap.Scope.ToString().ToLowerInvariant()} items but you are {snap.Location.ToString().ToLowerInvariant()}: placed/storeroom counts are not available.");
+        else if (snap.Location != HouseLocation.NotInHousing && !snap.StoreroomLoaded)
+            ImGui.TextColored(Yellow, "Storeroom not loaded yet: open Housing → Furnishings → Storeroom tab once, counts update automatically.");
+    }
+
+    private static void DrawSummary(ComparisonService cmp)
+    {
+        var rows = cmp.Rows;
+        int needed = rows.Sum(r => r.Needed), placed = rows.Sum(r => Math.Min(r.Placed, r.Needed));
+        int fromStore = rows.Sum(r => r.FromStoreroom), fromInv = rows.Sum(r => r.FromInventory), missing = rows.Sum(r => r.Missing);
+
+        ImGui.TextUnformatted($"{needed} items in layout:");
+        ImGui.SameLine(); ImGui.TextColored(Green, $"{placed} placed");
+        ImGui.SameLine(); ImGui.TextColored(Blue, $"{fromStore} from storeroom");
+        ImGui.SameLine(); ImGui.TextColored(Blue, $"{fromInv} from inventory");
+        ImGui.SameLine(); ImGui.TextColored(missing > 0 ? Red : Green, $"{missing} missing");
+    }
+
+    private void DrawTable(ComparisonService cmp)
+    {
+        var f = (int)filter;
+        ImGui.SetNextItemWidth(160);
+        if (ImGui.Combo("Show", ref f, "All\0Needs placing\0Not owned\0")) filter = (RowFilter)f;
+        ImGui.SameLine();
+        if (ImGui.Button("Copy missing list"))
+            ImGui.SetClipboardText(string.Join("\n", cmp.Rows.Where(r => r.Missing > 0).Select(r => $"{r.Missing}x {r.Name}")));
+
+        var rows = cmp.Rows.Where(r => filter switch
+        {
+            RowFilter.NeedsAction => r.Status != ItemStatus.Placed,
+            RowFilter.NotOwned => r.Missing > 0,
+            _ => true,
+        });
+
+        const ImGuiTableFlags flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.ScrollY | ImGuiTableFlags.Resizable;
+        using var table = ImRaii.Table("##cmp", 8, flags, new Vector2(-1, -1));
+        if (!table) return;
+
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch);
+        foreach (var col in new[] { "Need", "Placed", "Storeroom", "Bags", "→ Store", "→ Bags", "Missing" })
+            ImGui.TableSetupColumn(col, ImGuiTableColumnFlags.WidthFixed, 62);
+        ImGui.TableHeadersRow();
+
+        foreach (var r in rows)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.TextColored(r.Status switch
+            {
+                ItemStatus.Placed => Green,
+                ItemStatus.Ready => Blue,
+                ItemStatus.Partial => Yellow,
+                _ => Red,
+            }, r.Name);
+            if (r.ExtraPlaced > 0 && ImGui.IsItemHovered())
+                ImGui.SetTooltip($"{r.ExtraPlaced} more placed than the layout uses");
+
+            Cell(r.Needed); Cell(r.Placed); Cell(r.Storeroom); Cell(r.Inventory);
+            Cell(r.FromStoreroom); Cell(r.FromInventory); Cell(r.Missing);
+        }
+
+        static void Cell(int v)
+        {
+            ImGui.TableNextColumn();
+            if (v == 0) ImGui.TextDisabled("-");
+            else ImGui.TextUnformatted(v.ToString());
+        }
+    }
+
+    private void LoadLayout()
+    {
+        var path = pathInput.Trim().Trim('"');
+        if (!plugin.Layouts.Load(path)) return;
+        plugin.Configuration.LastLayoutPath = path;
+        plugin.Configuration.Save();
+        plugin.Comparison.RequestRefresh();
     }
 
     private void DrawSettings()
@@ -50,5 +222,7 @@ public sealed class MainWindow : Window
             cfg.ActionDelayMs = delay;
             cfg.Save();
         }
+
+        if (ImGui.Button("Open log")) plugin.LogWindow.IsOpen = true;
     }
 }

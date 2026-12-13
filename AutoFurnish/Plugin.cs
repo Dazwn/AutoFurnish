@@ -23,6 +23,10 @@ public sealed class Plugin : IDalamudPlugin
 
     public Configuration Configuration { get; }
     public ActionLog ActionLog { get; } = new();
+    internal FurnitureCatalog Catalog { get; }
+    internal LayoutService Layouts { get; }
+    internal InventoryService Inventory { get; } = new();
+    internal ComparisonService Comparison { get; }
 
     public readonly WindowSystem WindowSystem = new("AutoFurnish");
     internal MainWindow MainWindow { get; }
@@ -33,6 +37,10 @@ public sealed class Plugin : IDalamudPlugin
         ECommonsMain.Init(PluginInterface, this);
 
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+
+        Catalog = new FurnitureCatalog();
+        Layouts = new LayoutService(Catalog, ActionLog);
+        Comparison = new ComparisonService(Layouts, Inventory);
 
         MainWindow = new MainWindow(this);
         LogWindow = new LogWindow(ActionLog);
@@ -58,6 +66,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleMainUi;
         WindowSystem.RemoveAllWindows();
         CommandManager.RemoveHandler(CommandName);
+        Comparison.Dispose();
         ECommonsMain.Dispose();
     }
 
