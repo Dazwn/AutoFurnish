@@ -1,0 +1,19 @@
+[
+  {
+    "Author": "dazwn",
+    "Name": "AutoFurnish",
+    "InternalName": "AutoFurnish",
+    "AssemblyVersion": "0.1.0.0",
+    "Description": "Loads a MakePlace / Re:MakePlace layout, compares it with your inventory, storeroom and placed furniture, and places/positions items step by step while you watch.",
+    "Punchline": "Place furniture from inventory/storeroom according to a MakePlace layout.",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/dazwn/autofurnish",
+    "Tags": ["housing", "furniture", "makeplace", "layout"],
+    "DalamudApiLevel": 15,
+    "LoadPriority": 0,
+    "IsTestingExclusive": true,
+    "DownloadLinkInstall": "https://github.com/dazwn/autofurnish/releases/latest/download/latest.zip",
+    "DownloadLinkTesting": "https://github.com/dazwn/autofurnish/releases/latest/download/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/dazwn/autofurnish/releases/latest/download/latest.zip"
+  }
+]
