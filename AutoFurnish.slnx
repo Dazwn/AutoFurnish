@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="AutoFurnish/AutoFurnish.csproj" />
+  <Project Path="AutoFurnish.Tests/AutoFurnish.Tests.csproj" />
 </Solution>
