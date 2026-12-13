@@ -238,12 +238,25 @@ Requested: pick up all placed items and discard them.
   batch, repeat. Only slots the plugin itself filled during this run are ever discarded
   (tracked through `IGameInventory.InventoryChangedRaw`).
 
+### Recorder capture (2026-12-13, plugin 0.2.0)
+
+- **Pickup**: in Store mode, clicking a placed item moved it straight to `Inventory1[0]`
+  (`Removed HousingInteriorPlacedItems1[22]` + `Added Inventory1[0]` in the same frame). No dialog,
+  no addon callback. Furnishing state went `active=y` on the click.
+  → Automated by calling the select-item function on the object's `SharedGroupLayoutInstance`
+  while in Store mode (to be confirmed in-game; if it only selects, pickups time out and the run stops).
+- **Discard**: `ContextMenu` callback `[0, 6, 0]` (entry 6 = Discard, index differs per item) →
+  `SelectYesno` with text "Discard the <item>" / "Discard housing item." → callback `[0]` (Yes, close=true)
+  → item goes `BlockedItems[0]` then is removed from both.
+  → Automated with `AgentInventoryContext.DiscardItem` (opens the same dialog, no menu index), text check,
+  then `Callback.Fire(SelectYesno, true, 0)`.
+
 ## 8. Plan
 
 1. Scaffold (template, command, window, config, log window). *Can build now.*
 2. Layout loader (MakePlace JSON) + inventory/storeroom/placed scan + have/missing/placed table. *Read-only, safe.*
 3. Position/rotation of already placed items (MakePlace approach), with queue/pause/stop/dry-run. **Needs in-game test.**
 4. Recorder tab (done in 0.2.0), then you capture a manual pickup, discard and placement. **Needs you in-game.**
-5. Clear house: pickup + optional discard (§7).
+5. Clear house: pickup + optional discard (§7). Implemented in 0.3.0, **awaiting in-game test**.
 6. Placement from storage (approach A+B, else D).
 7. Later: dyes, outdoor, floors, save current house as layout.

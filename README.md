@@ -68,16 +68,29 @@ opening/closing with their text, inventory moves and furnishing-mode state. It c
 Start it, do one action by hand (e.g. put a placed item back into your inventory, discard it),
 stop, press **Copy** and share the text. This is how new automations are worked out.
 
-## Planned: clear house
+### Clear house tab (indoors)
 
-Pick up every placed item one at a time and, optionally, discard the picked-up items.
-Discard only ever touches items the plugin itself just took out of the house, works in batches
-when your bags are full, starts in dry run, and needs a typed confirmation for a real run.
-Waiting on a Recorder capture of a manual pickup + discard.
+Picks up every placed indoor item, one at a time, exactly like clicking it in Store mode, and can
+discard what it picked up.
+
+1. In your house: *Housing → Indoor Furnishings → Store*. Open your inventory if you'll discard.
+2. `/autofurnish` → **Clear house**. Leave **Dry run** on first: it lists what would be picked up.
+3. Turn dry run off, press **Start: pick up**. Tick **Discard** to also discard; that needs you to type `DISCARD`.
+
+Safeguards:
+- Only items the plugin itself just moved from the house into your bags are discarded; before each
+  discard it checks the slot still holds that item, and the game's own "Discard?" dialog must name it,
+  otherwise it answers **No** and stops.
+- When your bags are full it discards that batch (if enabled) and carries on; otherwise it stops.
+- Stops on zone change, leaving Store mode, losing permissions, 5 failed pickups in a row, or anything
+  unexpected. Closing the AutoFurnish window pauses it. Pause/Resume/Stop at any time.
+- Items the game won't let go of (e.g. a table with something on it) are skipped and retried once at the end.
 
 ## Known limitations
 
 - Counting is per item, not per dye/material: a red chair counts as the layout's blue chair.
 - The comparison counts the whole house, not per floor.
 - Retainers, armoury chest and saddlebags are not counted.
-- Placing, positioning and clearing are not implemented yet (see docs/research.md).
+- Placing and positioning are not implemented yet (see docs/research.md).
+- Clear house is indoor only. Discard confirmation compares the dialog text with the item name, which
+  may not match in every client language; if it doesn't, the plugin answers No and stops (nothing lost).

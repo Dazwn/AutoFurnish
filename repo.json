@@ -3,7 +3,7 @@
     "Author": "dazwn",
     "Name": "AutoFurnish",
     "InternalName": "AutoFurnish",
-    "AssemblyVersion": "0.2.0.0",
+    "AssemblyVersion": "0.3.0.0",
     "Description": "Loads a MakePlace / Re:MakePlace layout, compares it with your inventory, storeroom and placed furniture, and places/positions items step by step while you watch.",
     "Punchline": "(Beta) Place furniture from inventory/storeroom according to a MakePlace layout.",
     "ApplicableVersion": "any",

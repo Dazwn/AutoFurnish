@@ -23,6 +23,8 @@ public sealed class MainWindow : Window
     private readonly Plugin plugin;
     private readonly FileDialogManager fileDialog = new();
     private string pathInput;
+    private bool clearDiscard;
+    private string discardConfirm = "";
     private RowFilter filter = RowFilter.All;
 
     public MainWindow(Plugin plugin) : base("AutoFurnish###AutoFurnishMain")
@@ -32,8 +34,17 @@ public sealed class MainWindow : Window
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(640, 420), MaximumSize = new Vector2(float.MaxValue, float.MaxValue) };
     }
 
-    public override void OnOpen() => plugin.Comparison.WindowOpen = true;
-    public override void OnClose() => plugin.Comparison.WindowOpen = false;
+    public override void OnOpen()
+    {
+        plugin.Comparison.WindowOpen = true;
+        plugin.ClearHouse.WindowOpen = true;
+    }
+
+    public override void OnClose()
+    {
+        plugin.Comparison.WindowOpen = false;
+        plugin.ClearHouse.WindowOpen = false;
+    }
 
     public override void Draw()
     {
@@ -45,6 +56,8 @@ public sealed class MainWindow : Window
             {
                 using (var tab = ImRaii.TabItem("Layout"))
                     if (tab) DrawLayoutTab();
+                using (var tab = ImRaii.TabItem("Clear house"))
+                    if (tab) DrawClearHouse();
                 using (var tab = ImRaii.TabItem("Recorder"))
                     if (tab) DrawRecorder();
                 using (var tab = ImRaii.TabItem("Settings"))
@@ -205,6 +218,67 @@ public sealed class MainWindow : Window
         plugin.Configuration.LastLayoutPath = path;
         plugin.Configuration.Save();
         plugin.Comparison.RequestRefresh();
+    }
+
+    private void DrawClearHouse()
+    {
+        var ch = plugin.ClearHouse;
+        var cfg = plugin.Configuration;
+
+        ImGui.TextWrapped("Picks up every placed indoor item, one at a time, the same way clicking it in Store mode does. " +
+                          "Optionally discards the items it picked up. Items already in your bags are never touched.");
+        ImGui.TextWrapped("Before starting: stand in your house, open Housing → Indoor Furnishings and switch to Store mode. " +
+                          "Keep your inventory window open if you discard. Keep this window open: closing it pauses the run.");
+        ImGui.Spacing();
+
+        var problem = ch.CheckPreconditions();
+        if (problem != null) ImGui.TextColored(Yellow, problem);
+        else ImGui.TextColored(Green, "Ready.");
+
+        ImGui.TextUnformatted($"Placed items loaded: {ClearHouseService.PlacedObjects().Count}   ·   free bag slots: {ClearHouseService.FreeBagSlots()}");
+        ImGui.Spacing();
+
+        using (ImRaii.Disabled(ch.Running))
+        {
+            if (ImGui.Checkbox("Discard the picked-up items (permanent!)", ref clearDiscard)) discardConfirm = "";
+            var dry = cfg.DryRun;
+            if (ImGui.Checkbox("Dry run (only list what would happen)", ref dry)) { cfg.DryRun = dry; cfg.Save(); }
+            var delay = cfg.ActionDelayMs;
+            ImGui.SetNextItemWidth(200);
+            if (ImGui.SliderInt("Delay between actions (ms)", ref delay, 250, 5000)) { cfg.ActionDelayMs = delay; cfg.Save(); }
+
+            var needsConfirm = clearDiscard && !cfg.DryRun;
+            if (needsConfirm)
+            {
+                ImGui.TextColored(Red, "Discarded items are gone for good. Type DISCARD to enable Start:");
+                ImGui.SetNextItemWidth(160);
+                ImGui.InputText("##confirm", ref discardConfirm, 16);
+            }
+
+            var canStart = problem == null && (!needsConfirm || discardConfirm == "DISCARD");
+            using (ImRaii.Disabled(!canStart))
+            {
+                if (ImGui.Button(cfg.DryRun ? "Start (dry run)" : clearDiscard ? "Start: pick up AND discard" : "Start: pick up"))
+                {
+                    plugin.LogWindow.IsOpen = true;
+                    ch.Start(clearDiscard);
+                    discardConfirm = "";
+                }
+            }
+        }
+
+        if (ch.Running)
+        {
+            ImGui.SameLine();
+            if (ch.Phase == ClearPhase.Paused) { if (ImGui.Button("Resume")) ch.Resume(); }
+            else if (ImGui.Button("Pause")) ch.Pause();
+            ImGui.SameLine();
+            if (ImGui.Button("Stop")) ch.Stop("stopped by you.");
+
+            ImGui.TextColored(Blue, $"{ch.Phase}: picked up {ch.PickedUp}, discarded {ch.Discarded}, waiting to discard {ch.PendingDiscard}");
+        }
+
+        if (ch.Status.Length > 0) ImGui.TextWrapped(ch.Status);
     }
 
     private void DrawRecorder()

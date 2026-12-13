@@ -6,6 +6,7 @@ using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.Inventory.InventoryEventArgTypes;
 using Dalamud.Hooking;
+using Dalamud.Memory;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -174,7 +175,7 @@ public sealed unsafe class RecorderService : IDisposable
             var v = values[i];
             if (v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString)
             {
-                var s = v.String.HasValue ? v.String.ToString() : "";
+                var s = ReadText(v);
                 if (!string.IsNullOrWhiteSpace(s)) parts.Add($"[{i}]\"{Shorten(s)}\"");
             }
         }
@@ -187,9 +188,13 @@ public sealed unsafe class RecorderService : IDisposable
         AtkValueType.UInt => $"u:{v.UInt}",
         AtkValueType.Bool => $"b:{v.Byte != 0}",
         AtkValueType.Float => $"f:{v.Float}",
-        AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString => v.String.HasValue ? $"s:\"{Shorten(v.String.ToString())}\"" : "s:null",
+        AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString => v.String.HasValue ? $"s:\"{Shorten(ReadText(v))}\"" : "s:null",
         _ => $"{v.Type}",
     };
+
+    /// <summary>Decodes the game's SeString (strips colour/icon payloads that showed up as garbage).</summary>
+    private static string ReadText(AtkValue v)
+        => v.String.HasValue ? MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue : "";
 
     private static string Shorten(string s)
     {
